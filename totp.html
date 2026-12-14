@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TOTP 验证器</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    background: #111322;
+    color: #eef0ff;
+    --surface: #1b1e32;
+    --line: #353a55;
+    --muted: #aab1cc;
+    --accent: #c0afff;
+    --danger: #ff9ea8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 50% 0, #232543 0, transparent 34rem); }
+  main { width: min(100% - 2rem, 48rem); margin-inline: auto; padding: clamp(2rem, 7vw, 4.5rem) 0 3rem; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(1.6rem, 5vw, 2.25rem); letter-spacing: -.045em; }
+  h2 { font-size: 1.3rem; }
+  h3 { font-size: 1.125rem; overflow-wrap: anywhere; }
+  button, input, select, textarea { font: inherit; }
+  button, input, select, textarea, summary { touch-action: manipulation; }
+  button {
+    cursor: pointer; min-height: 2.6rem; border: 1px solid var(--line); padding: .55rem .9rem;
+    background: #252943; color: inherit; border-radius: .6rem; font-weight: 600;
+  }
+  button:hover { background: #333957; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: transparent; color: #1c123b; }
+  button.primary:hover { background: #d4c8ff; }
+  button.quiet { background: transparent; }
+  button.quiet:hover { background: #2d3150; }
+  .danger { color: var(--danger); }
+  :focus-visible { outline: 2px solid #c0afff; outline-offset: 3px; }
+  input, textarea, select {
+    width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: .55rem;
+    background: #111526; color: inherit; padding: .7rem .8rem;
+  }
+  input::placeholder { color: #929bb9; }
+  textarea { min-height: 5.5rem; resize: vertical; }
+  label { display: grid; gap: .4rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; line-height: 1.55; }
+  [hidden] { display: none !important; }
+  .top, .actions, .card-top, .dialog-top { display: flex; gap: .65rem; align-items: center; }
+  .top, .card-top, .dialog-top { justify-content: space-between; }
+  .top { margin-bottom: 1.35rem; }
+  .heading { display: flex; gap: .85rem; align-items: center; }
+  .mark {
+    display: grid; place-items: center; width: 3.05rem; height: 3.05rem; flex: 0 0 auto;
+    border-radius: .85rem; color: #211741; background: linear-gradient(150deg, #e1d6ff, #a893ff);
+    font: 700 1.4rem ui-monospace, Consolas, monospace;
+  }
+  .toolbar { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+  .toolbar .search { flex: 1 1 15rem; }
+  .actions { flex-wrap: wrap; }
+  .banner { color: var(--muted); margin-bottom: .9rem; }
+  #cards { display: grid; gap: .85rem; }
+  .card {
+    padding: clamp(.95rem, 4vw, 1.35rem); border: 1px solid var(--line); border-radius: .95rem;
+    background: var(--surface); box-shadow: 0 8px 22px #090b1738;
+  }
+  .card-top { align-items: flex-start; }
+  .issuer { margin-bottom: .25rem; overflow-wrap: anywhere; }
+  .codes { display: flex; gap: .85rem 1.9rem; flex-wrap: wrap; align-items: end; margin: 1.25rem 0 1rem; }
+  .code { display: block; font-family: ui-monospace, Consolas, "Courier New", monospace; line-height: 1.1; white-space: pre; }
+  .current { color: var(--accent); font-size: clamp(1.7rem, 8.2vw, 3.5rem); font-weight: 700; }
+  .next { font-size: 1.3rem; color: #d2d7ef; }
+  .meter { display: flex; align-items: center; gap: .8rem; margin-bottom: .95rem; }
+  progress { width: 100%; height: .45rem; border: 0; border-radius: 99px; overflow: hidden; background: #353a56; }
+  progress::-webkit-progress-bar { background: #353a56; }
+  progress::-webkit-progress-value { background: #b5a1ff; }
+  progress::-moz-progress-bar { background: #b5a1ff; }
+  .remaining { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+  .empty { text-align: center; padding: 2.2rem 1rem; }
+  .empty p { margin: .65rem auto 0; max-width: 30rem; }
+  .help { margin-top: 1rem; }
+  .help p { margin-top: .7rem; }
+  summary { cursor: pointer; }
+  details[open] > summary { margin-bottom: .7rem; }
+  dialog {
+    width: min(33rem, 100% - 1.5rem); max-height: 90dvh; overflow: auto; background: var(--surface);
+    border: 1px solid var(--line); border-radius: .95rem; color: inherit; padding: clamp(1rem, 4vw, 1.5rem);
+  }
+  dialog::backdrop { background: #080916b8; }
+  .stack { display: grid; gap: .8rem; }
+  .dialog-top { margin-bottom: 1rem; }
+  .dialog-top button { flex: 0 0 auto; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .65rem; }
+  .error { color: var(--danger); min-height: 1.35em; }
+  .error:empty { display: none; }
+  .notice { min-height: 1.5em; margin-top: .8rem; overflow-wrap: anywhere; }
+  .divider { margin-block: .25rem; border-top: 1px solid var(--line); padding-top: .85rem; }
+  @media (max-width: 25rem) {
+    .heading { gap: .55rem; }
+    .mark { width: 2.25rem; height: 2.25rem; border-radius: .6rem; }
+    .top button { padding-inline: .65rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="heading">
+      <div class="mark" aria-hidden="true">T</div>
+      <div><h1>TOTP 验证器</h1><p class="small muted">离线生成双重验证码</p></div>
+    </div>
+    <button id="add" class="primary" type="button">＋ 添加账号</button>
+  </header>
+
+  <div class="toolbar">
+    <label class="search"><input id="search" type="search" placeholder="搜索账号或服务" aria-label="搜索账号或服务"></label>
+    <div class="actions">
+      <button id="vaultButton" class="quiet" type="button">启用本机保存</button>
+      <button id="backupButton" class="quiet" type="button">备份 / 恢复</button>
+    </div>
+  </div>
+
+  <p id="mode" class="banner small"></p>
+  <section id="cards" aria-label="账号列表"></section>
+  <div id="empty" class="card empty">
+    <h2 id="emptyTitle">添加你的第一个账号</h2>
+    <p id="emptyText" class="muted small">可以粘贴服务提供的设置密钥，也可以粘贴完整的 otpauth:// 链接。</p>
+  </div>
+  <p id="status" class="notice small muted" role="status"></p>
+
+  <details class="help card">
+    <summary>如何连接 GitHub</summary>
+    <p class="small muted">在 GitHub 的双重验证设置里点击 <b>setup key</b>。在这里点「添加账号」，粘贴密钥并保存，然后把当前码填回 GitHub。GitHub 验证通过后，保存它提供的恢复码并完成启用。</p>
+    <p class="small muted">启用本机保存后，请记住解锁密码。换设备、改用其他浏览器或清除浏览器数据前，可以先导出加密备份。</p>
+  </details>
+</main>
+
+<template id="cardTemplate">
+  <article class="card">
+    <div class="card-top">
+      <div><p class="issuer small muted"></p><h3></h3></div>
+      <button class="edit quiet" type="button">设置</button>
+    </div>
+    <div class="codes">
+      <div><span class="small muted">当前码</span><output class="code current"></output></div>
+      <div><span class="small muted">下一码</span><output class="code next"></output></div>
+    </div>
+    <div class="meter">
+      <progress aria-label="当前验证码剩余时间"></progress><span class="remaining small muted"></span>
+    </div>
+    <div class="actions">
+      <button class="copyCurrent" type="button">复制当前码</button>
+      <button class="copyNext quiet" type="button">复制下一码</button>
+    </div>
+  </article>
+</template>
+
+<dialog id="accountDialog" aria-labelledby="accountTitle">
+  <header class="dialog-top"><h2 id="accountTitle">添加账号</h2><button class="quiet close" type="button">关闭</button></header>
+  <form id="accountForm" class="stack" autocomplete="off">
+    <label>设置密钥或 otpauth 链接
+      <input id="secret" type="password" required maxlength="4096" autocapitalize="off" spellcheck="false" aria-describedby="secretHint" autofocus>
+    </label>
+    <p id="secretHint" class="small muted">GitHub 可直接粘贴 setup key，使用默认验证参数。</p>
+    <div class="actions">
+      <button id="reveal" class="quiet" type="button">显示密钥</button>
+      <button id="copySecret" class="quiet" type="button" hidden>复制密钥</button>
+    </div>
+    <label>账号名称 <input id="accountName" maxlength="120" placeholder="例如 GitHub 或 GitHub 用户名"></label>
+    <label>服务名称（选填） <input id="issuer" maxlength="120"></label>
+    <details id="advanced">
+      <summary>验证参数</summary>
+      <div class="settings">
+        <label>算法 <select id="algorithm"><option>SHA1</option><option>SHA256</option><option>SHA512</option></select></label>
+        <label>位数 <select id="digits"><option>6</option><option>8</option></select></label>
+        <label>周期（秒） <input id="period" type="number" min="1" max="3600" value="30" required></label>
+      </div>
+      <p class="small muted">粘贴完整链接时，会使用链接里的验证参数。</p>
+    </details>
+    <p id="accountError" class="error small" role="alert"></p>
+    <div class="actions">
+      <button class="primary" type="submit">保存账号</button>
+      <button id="deleteAccount" class="quiet danger" type="button" hidden>删除账号</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="vaultDialog" aria-labelledby="vaultTitle">
+  <header class="dialog-top"><h2 id="vaultTitle">启用本机保存</h2><button class="quiet close" type="button">关闭</button></header>
+  <form id="vaultForm" class="stack" autocomplete="off">
+    <p id="vaultHint" class="small muted"></p>
+    <label>解锁密码 <input id="vaultPassword" type="password" required maxlength="1024" autofocus></label>
+    <label id="confirmLabel">确认密码 <input id="vaultConfirm" type="password" maxlength="1024"></label>
+    <p id="vaultError" class="error small" role="alert"></p>
+    <div class="actions"><button id="vaultSubmit" class="primary" type="submit">加密并保存</button></div>
+  </form>
+</dialog>
+
+<dialog id="backupDialog" aria-labelledby="backupTitle">
+  <header class="dialog-top"><h2 id="backupTitle">备份 / 恢复</h2><button class="quiet close" type="button">关闭</button></header>
+  <form id="backupForm" class="stack" autocomplete="off">
+    <label>备份密码 <input id="backupPassword" type="password" required maxlength="1024" autofocus></label>
+    <p class="small muted">导出时设置至少 10 位的密码。恢复时输入这份备份的原密码。</p>
+    <div class="actions"><button id="exportBackup" class="primary" type="submit" value="export">下载加密备份</button></div>
+    <div class="stack divider">
+      <label>选择备份文件 <input id="backupFile" type="file" accept=".json,application/json"></label>
+      <label>或粘贴加密备份内容 <textarea id="backupText" maxlength="1048576" spellcheck="false"></textarea></label>
+      <p class="small muted">恢复会合并账号并跳过重复条目。</p>
+      <div class="actions"><button type="submit" value="restore">恢复账号</button></div>
+    </div>
+    <p id="backupError" class="error small" role="alert"></p>
+    <p id="backupStatus" class="small muted" role="status"></p>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const hashes = { SHA1: 'SHA-1', SHA256: 'SHA-256', SHA512: 'SHA-512' };
+const base32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const storageKey = 'offline-totp-vault-v1';
+const maxBackup = 1024 * 1024;
+const maxAccounts = 500;
+const iterations = 600000;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+const subtle = globalThis.crypto?.subtle;
+
+function readBase32(input) {
+  const normalized = input.toUpperCase().replace(/[\s-]/g, '');
+  const secret = normalized.replace(/=+$/, '');
+  const expectedPadding = (8 - secret.length % 8) % 8;
+  const padding = normalized.length - secret.length;
+  if (!/^[A-Z2-7]{2,512}$/.test(secret) || (padding && padding !== expectedPadding) ||
+      ![0, 2, 4, 5, 7].includes(secret.length % 8)) {
+    throw new Error('请输入有效的 Base32 设置密钥（A–Z 与 2–7）。');
+  }
+
+  const bytes = new Uint8Array(Math.floor(secret.length * 5 / 8));
+  let bits = 0;
+  let pending = 0;
+  let index = 0;
+  for (const character of secret) {
+    pending = (pending << 5) | base32.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[index++] = pending >>> bits;
+      pending &= (1 << bits) - 1;
+    }
+  }
+  if (pending !== 0) throw new Error('设置密钥末尾不完整，请从服务页面重新复制。');
+  return { secret, bytes };
+}
+
+function validateAccount({ name, issuer = '', secret, algorithm = 'SHA1', digits = 6, period = 30 }) {
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 120 ||
+      typeof issuer !== 'string' || issuer.trim().length > 120) {
+    throw new Error('请输入账号名称，账号和服务名称最多 120 个字符。');
+  }
+  if (typeof secret !== 'string') throw new Error('缺少设置密钥。');
+  if (!Object.hasOwn(hashes, algorithm) || ![6, 8].includes(digits) ||
+      !Number.isInteger(period) || period < 1 || period > 3600) {
+    throw new Error('验证参数无效。支持 SHA1、SHA256、SHA512，6 或 8 位，以及 1–3600 秒周期。');
+  }
+  return { name: name.trim(), issuer: issuer.trim(), secret: readBase32(secret).secret, algorithm, digits, period };
+}
+
+function parseAccount(input) {
+  const source = input.secret.trim();
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(source)) {
+    return validateAccount({ ...input, name: input.name.trim() || '我的账号' });
+  }
+  let url;
+  let label;
+  try {
+    url = new URL(source);
+    label = decodeURIComponent(url.pathname.slice(1)).trim();
+  } catch {
+    throw new Error('无法读取此链接，请重新复制完整的 otpauth 链接。');
+  }
+  if (url.protocol !== 'otpauth:' || url.host.toLowerCase() !== 'totp' ||
+      url.username || url.password || url.hash || !label) {
+    throw new Error('请选择 otpauth://totp/ 格式的链接。');
+  }
+  const separator = label.indexOf(':');
+  const labelIssuer = separator < 0 ? '' : label.slice(0, separator);
+  const query = url.searchParams;
+  return validateAccount({
+    name: input.name.trim() || label.slice(separator + 1),
+    issuer: input.issuer.trim() || query.get('issuer') || labelIssuer,
+    secret: query.get('secret'),
+    algorithm: (query.get('algorithm') ?? 'SHA1').toUpperCase(),
+    digits: Number(query.get('digits') ?? 6),
+    period: Number(query.get('period') ?? 30),
+  });
+}
+
+function importHmac(account) {
+  return subtle.importKey('raw', readBase32(account.secret).bytes,
+    { name: 'HMAC', hash: hashes[account.algorithm] }, false, ['sign']);
+}
+
+async function otp(key, counter, digits) {
+  const message = new DataView(new ArrayBuffer(8));
+  message.setBigUint64(0, BigInt(counter));
+  const digest = new DataView(await subtle.sign('HMAC', key, message));
+  const offset = digest.getUint8(digest.byteLength - 1) & 0x0f;
+  const number = (digest.getUint32(offset) & 0x7fffffff) % (10 ** digits);
+  return String(number).padStart(digits, '0');
+}
+
+function frame(account, now) {
+  const seconds = Math.floor(now / 1000);
+  return {
+    counter: Math.floor(seconds / account.period),
+    remaining: account.period - seconds % account.period,
+  };
+}
+
+function encodeBytes(bytes) {
+  let binary = '';
+  for (let start = 0; start < bytes.length; start += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
+  }
+  return btoa(binary);
+}
+
+function decodeBytes(encoded) {
+  if (typeof encoded !== 'string' || encoded.length > maxBackup) throw new Error('备份数据无效。');
+  return Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+}
+
+async function deriveKey(password, salt) {
+  const material = await subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+async function seal(entries, key, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = encoder.encode(JSON.stringify(entries.map(({ id, ...account }) => account)));
+  const ciphertext = await subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+  const serialized = JSON.stringify({
+    format: 'offline-totp', version: 1,
+    salt: encodeBytes(salt), iv: encodeBytes(iv), data: encodeBytes(new Uint8Array(ciphertext)),
+  });
+  if (serialized.length > maxBackup) throw new Error('备份超过 1 MB，请减少账号数量。');
+  return serialized;
+}
+
+async function unseal(serialized, password) {
+  if (serialized.length > maxBackup) throw new Error('备份超过 1 MB。');
+  let salt;
+  let iv;
+  let ciphertext;
+  try {
+    const envelope = JSON.parse(serialized);
+    if (envelope.format !== 'offline-totp' || envelope.version !== 1) throw new Error();
+    salt = decodeBytes(envelope.salt);
+    iv = decodeBytes(envelope.iv);
+    ciphertext = decodeBytes(envelope.data);
+    if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16) throw new Error();
+  } catch {
+    throw new Error('请选择本工具导出的加密备份。');
+  }
+  const key = await deriveKey(password, salt);
+  let entries;
+  try {
+    const plain = await subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+    entries = JSON.parse(decoder.decode(plain));
+  } catch {
+    throw new Error('解密失败，请检查密码和备份内容。');
+  }
+  if (!Array.isArray(entries) || entries.length > maxAccounts) throw new Error('备份里的账号列表无效。');
+  return { entries: entries.map(validateAccount), key, salt };
+}
+
+let accounts = [];
+let views = [];
+let localStorageAvailable = true;
+let savedVault = null;
+let activeVault = null;
+let busy = '';
+let editing = null;
+try {
+  savedVault = localStorage.getItem(storageKey);
+} catch {
+  localStorageAvailable = false;
+}
+
+function locked() {
+  return savedVault !== null && activeVault === null;
+}
+
+function withId(account) {
+  return { ...account, id: crypto.randomUUID() };
+}
+
+function setBusy(mode) {
+  busy = mode;
+  updateControls();
+  for (const dialog of document.querySelectorAll('dialog')) {
+    for (const button of dialog.querySelectorAll('button')) button.disabled = Boolean(mode);
+    for (const field of dialog.querySelectorAll('input, select, textarea')) field.disabled = Boolean(mode);
+  }
+}
+
+function updateControls() {
+  const needsUnlock = locked();
+  $('add').disabled = !subtle || needsUnlock || Boolean(busy);
+  $('backupButton').disabled = !subtle || needsUnlock || Boolean(busy);
+  $('vaultButton').disabled = !subtle || !localStorageAvailable || Boolean(busy);
+  $('search').disabled = needsUnlock;
+  $('vaultButton').textContent = activeVault ? '锁定保险库' : needsUnlock ? '解锁保险库' : '启用本机保存';
+  $('mode').textContent = activeVault ? '账号已加密保存到当前浏览器。'
+    : needsUnlock ? '账号已加密，解锁后可查看。'
+    : localStorageAvailable ? '账号暂存于此窗口。关闭前可启用本机保存或导出备份。'
+    : '当前浏览器无法保存账号。关闭前请导出加密备份。';
+}
+
+function render() {
+  updateControls();
+  const search = $('search').value.trim().toLowerCase();
+  const matches = accounts.filter(({ name, issuer }) => (name + ' ' + issuer).toLowerCase().includes(search));
+  const container = $('cards');
+  container.replaceChildren();
+  views = [];
+  $('empty').hidden = matches.length > 0;
+  $('emptyTitle').textContent = locked() ? '保险库已锁定' : accounts.length ? '没有匹配的账号' : '添加你的第一个账号';
+  $('emptyText').textContent = locked() ? '点击「解锁保险库」，输入你的解锁密码。'
+    : accounts.length ? '试试其他账号名称或服务名称。' : '可以粘贴设置密钥，也可以粘贴完整的 otpauth:// 链接。';
+  for (const account of matches) {
+    const card = $('cardTemplate').content.firstElementChild.cloneNode(true);
+    const issuer = card.querySelector('.issuer');
+    issuer.textContent = account.issuer;
+    issuer.hidden = !account.issuer;
+    card.querySelector('h3').textContent = account.name;
+    const view = {
+      account, key: importHmac(account), counter: null,
+      current: card.querySelector('.current'), next: card.querySelector('.next'),
+      progress: card.querySelector('progress'), remaining: card.querySelector('.remaining'),
+    };
+    view.progress.max = account.period;
+    card.querySelector('.edit').addEventListener('click', () => openAccount(account));
+    card.querySelector('.copyCurrent').addEventListener('click', () => copyCode(view, 0));
+    card.querySelector('.copyNext').addEventListener('click', () => copyCode(view, 1));
+    container.append(card);
+    views.push(view);
+  }
+  tick();
+}
+
+function tick() {
+  const now = Date.now();
+  for (const view of views) {
+    const { counter, remaining } = frame(view.account, now);
+    view.progress.value = remaining;
+    view.remaining.textContent = remaining + ' 秒';
+    if (view.counter === counter) continue;
+    view.counter = counter;
+    view.current.textContent = '······';
+    view.next.textContent = '······';
+    view.codes = view.key.then((key) => Promise.all([
+      otp(key, counter, view.account.digits),
+      otp(key, counter + 1, view.account.digits),
+    ]));
+    view.codes.then(([current, next]) => {
+      if (counter !== view.counter) return;
+      view.current.textContent = groupCode(current);
+      view.next.textContent = groupCode(next);
+    }).catch(() => {
+      if (counter === view.counter) view.current.textContent = '生成失败';
+    });
+  }
+}
+
+function groupCode(value) {
+  const middle = value.length / 2;
+  return value.slice(0, middle) + ' ' + value.slice(middle);
+}
+
+async function copyText(value, selectionField) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return;
+    }
+  } catch {
+    // Clipboard permissions can be unavailable when opening an HTML file.
+  }
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.readOnly = true;
+  field.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';
+  const focused = document.activeElement;
+  (document.querySelector('dialog[open]') || document.body).append(field);
+  field.select();
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    // Fall back to manual copying below.
+  } finally {
+    field.remove();
+    focused?.focus();
+  }
+  if (copied) return;
+  selectionField?.select();
+  throw new Error('浏览器阻止了复制，请手动选中并复制。');
+}
+
+async function copyCode(view, offset) {
+  try {
+    tick();
+    let counter = view.counter;
+    let value = (await view.codes)[offset];
+    tick();
+    if (counter !== view.counter) {
+      counter = view.counter;
+      value = (await view.codes)[offset];
+    }
+    if (locked() || !views.includes(view)) return;
+    await copyText(value);
+    $('status').textContent = offset ? '已复制下一码，请等它切换成当前码后再使用。' : '已复制当前码。';
+  } catch (error) {
+    $('status').textContent = error.message;
+  }
+}
+
+async function saveAccounts(next) {
+  if (next.length > maxAccounts) throw new Error('最多支持 500 个账号。');
+  if (activeVault) {
+    const { key, salt } = activeVault;
+    const serialized = await seal(next, key, salt);
+    if (localStorage.getItem(storageKey) !== savedVault) {
+      throw new Error('其他窗口已修改保险库，请重新打开此页面后再修改。');
+    }
+    localStorage.setItem(storageKey, serialized);
+    savedVault = serialized;
+  }
+  accounts = next;
+  render();
+}
+
+function openAccount(account = null) {
+  if (busy || locked()) return;
+  editing = account;
+  $('accountTitle').textContent = account ? '账号设置' : '添加账号';
+  $('accountError').textContent = '';
+  $('secret').type = 'password';
+  $('reveal').textContent = '显示密钥';
+  $('secret').value = account?.secret ?? '';
+  $('accountName').value = account?.name ?? '';
+  $('issuer').value = account?.issuer ?? '';
+  $('algorithm').value = account?.algorithm ?? 'SHA1';
+  $('digits').value = account?.digits ?? 6;
+  $('period').value = account?.period ?? 30;
+  $('advanced').open = Boolean(account && (account.algorithm !== 'SHA1' || account.digits !== 6 || account.period !== 30));
+  $('copySecret').hidden = !account;
+  $('deleteAccount').hidden = !account;
+  $('accountDialog').showModal();
+}
+
+async function runDialog(mode, errorId, action) {
+  if (busy) return;
+  $(errorId).textContent = '';
+  setBusy(mode);
+  try {
+    await action();
+  } catch (error) {
+    $(errorId).textContent = error.message;
+  } finally {
+    setBusy('');
+  }
+}
+
+$('add').addEventListener('click', () => openAccount());
+$('search').addEventListener('input', render);
+$('reveal').addEventListener('click', () => {
+  const reveal = $('secret').type === 'password';
+  $('secret').type = reveal ? 'text' : 'password';
+  $('reveal').textContent = reveal ? '隐藏密钥' : '显示密钥';
+});
+$('copySecret').addEventListener('click', async () => {
+  try {
+    await copyText(editing.secret, $('secret'));
+    $('status').textContent = '已复制设置密钥。';
+    $('accountDialog').close();
+  } catch (error) {
+    $('accountError').textContent = error.message;
+  }
+});
+
+$('accountForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  runDialog('account', 'accountError', async () => {
+    const account = parseAccount({
+      secret: $('secret').value, name: $('accountName').value, issuer: $('issuer').value,
+      algorithm: $('algorithm').value, digits: Number($('digits').value), period: Number($('period').value),
+    });
+    const next = editing ? accounts.map((entry) => entry.id === editing.id ? { ...account, id: entry.id } : entry)
+      : [...accounts, withId(account)];
+    await saveAccounts(next);
+    $('accountDialog').close();
+    $('status').textContent = '账号已保存。';
+  });
+});
+
+$('deleteAccount').addEventListener('click', () => {
+  if (!editing || !confirm('删除这个账号及其设置密钥？')) return;
+  runDialog('account', 'accountError', async () => {
+    await saveAccounts(accounts.filter(({ id }) => id !== editing.id));
+    $('accountDialog').close();
+    $('status').textContent = '账号已删除。';
+  });
+});
+
+$('vaultButton').addEventListener('click', () => {
+  if (activeVault) {
+    activeVault = null;
+    accounts = [];
+    $('search').value = '';
+    render();
+    $('status').textContent = '保险库已锁定。';
+    return;
+  }
+  $('vaultTitle').textContent = locked() ? '解锁保险库' : '启用本机保存';
+  $('vaultSubmit').textContent = locked() ? '解锁' : '加密并保存';
+  $('vaultHint').textContent = locked() ? '输入你的解锁密码。'
+    : '设置至少 10 位密码来加密账号。记住这个密码，下次打开时需要它。';
+  $('confirmLabel').hidden = locked();
+  $('vaultConfirm').required = !locked();
+  $('vaultPassword').autocomplete = locked() ? 'current-password' : 'new-password';
+  $('vaultError').textContent = '';
+  $('vaultDialog').showModal();
+});
+
+$('vaultForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  runDialog('vault', 'vaultError', async () => {
+    const password = $('vaultPassword').value;
+    const stored = localStorage.getItem(storageKey);
+    if (stored !== savedVault) throw new Error('其他窗口已修改保险库，请重新打开此页面。');
+    if (locked()) {
+      const { entries, key, salt } = await unseal(stored, password);
+      accounts = entries.map(withId);
+      activeVault = { key, salt };
+    } else {
+      if (password.length < 10) throw new Error('请输入至少 10 位的解锁密码。');
+      if (password !== $('vaultConfirm').value) throw new Error('两次输入的密码不一致。');
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await deriveKey(password, salt);
+      const serialized = await seal(accounts, key, salt);
+      if (localStorage.getItem(storageKey) !== null) throw new Error('其他窗口已创建保险库，请重新打开此页面。');
+      localStorage.setItem(storageKey, serialized);
+      savedVault = serialized;
+      activeVault = { key, salt };
+    }
+    $('vaultDialog').close();
+    render();
+    $('status').textContent = '保险库已解锁。';
+  });
+});
+
+function downloadBackup(serialized) {
+  const url = URL.createObjectURL(new Blob([serialized], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'totp-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function accountIdentity({ name, issuer, secret, algorithm, digits, period }) {
+  return JSON.stringify([name, issuer, secret, algorithm, digits, period]);
+}
+
+$('backupButton').addEventListener('click', () => {
+  $('exportBackup').hidden = !accounts.length;
+  $('backupError').textContent = '';
+  $('backupStatus').textContent = '';
+  $('backupDialog').showModal();
+});
+
+$('backupForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  runDialog('backup', 'backupError', async () => {
+    $('backupStatus').textContent = '';
+    const password = $('backupPassword').value;
+    if (event.submitter?.value === 'export') {
+      if (!accounts.length) throw new Error('没有可备份的账号。');
+      if (password.length < 10) throw new Error('请输入至少 10 位的备份密码。');
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      downloadBackup(await seal(accounts, await deriveKey(password, salt), salt));
+      $('backupStatus').textContent = '已生成加密备份，请在下载列表中查看。';
+      return;
+    }
+    const pasted = $('backupText').value.trim();
+    const file = $('backupFile').files[0];
+    if (!pasted && !file) throw new Error('请选择备份文件，或粘贴加密备份内容。');
+    if (!pasted && file.size > maxBackup) throw new Error('备份文件超过 1 MB。');
+    const { entries } = await unseal(pasted || await file.text(), password);
+    const known = new Set(accounts.map(accountIdentity));
+    const added = [];
+    for (const entry of entries) {
+      const identity = accountIdentity(entry);
+      if (known.has(identity)) continue;
+      known.add(identity);
+      added.push(withId(entry));
+    }
+    if (added.length) await saveAccounts([...accounts, ...added]);
+    $('exportBackup').hidden = !accounts.length;
+    $('backupStatus').textContent = '已恢复 ' + added.length + ' 个账号，跳过 ' + (entries.length - added.length) + ' 个重复账号。';
+    $('backupText').value = '';
+    $('backupFile').value = '';
+  });
+});
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.querySelector('.close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    dialog.querySelector('form').reset();
+    for (const field of dialog.querySelectorAll('input[type=password], #secret')) field.value = '';
+  });
+}
+
+render();
+if (subtle) {
+  setInterval(tick, 200);
+  document.addEventListener('visibilitychange', tick);
+} else {
+  $('status').textContent = '当前浏览器无法使用 Web Crypto。请用较新的 Edge、Chrome 或 Firefox 打开此文件。';
+}
+</script>
+</body>
+</html>
